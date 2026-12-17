@@ -11,7 +11,8 @@ vi.mock("@/lib/supabase/admin", () => ({
     }),
   }),
 }));
-import { MAX_PENDING_REQUESTS, requestInvite } from "@/app/invite-actions";
+import { requestInvite } from "@/app/invite-actions";
+import { MAX_PENDING_REQUESTS } from "@/lib/invite-limits";
 
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 
