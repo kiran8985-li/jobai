@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Frame, Page } from "playwright";
 import { isSensitiveQuestion } from "../screening";
 import { SENSITIVE_LOOSE } from "./answer";
+import { isPublicHost, isSafeUrl } from "./net-guard";
 import type { Robot, RobotInput, RobotResult } from "./types";
 
 /**
@@ -236,7 +237,10 @@ async function confirmed(page: Page) {
   return /confirmation|thank/i.test(page.url());
 }
 
-export function createBrowserRobot(opts: { proxy?: string; headless?: boolean } = {}): Robot {
+/**
+ * `allowPrivateNetwork` is for tests against local sample forms only; the app never sets it.
+ */
+export function createBrowserRobot(opts: { proxy?: string; headless?: boolean; allowPrivateNetwork?: boolean } = {}): Robot {
   return async (input: RobotInput): Promise<RobotResult> => {
     const { chromium } = await import("playwright");
     const base: Omit<RobotResult, "outcome"> = { filled: [], aiAnswered: [], unanswered: [] };
@@ -245,16 +249,24 @@ export function createBrowserRobot(opts: { proxy?: string; headless?: boolean } 
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       const host = new URL(input.url).hostname;
       if (BLOCKED.test(host)) return { ...base, outcome: "needs_user", reason: "JobPilot never applies on LinkedIn or Indeed." };
+      if (!opts.allowPrivateNetwork && !(await isSafeUrl(input.url))) return { ...base, outcome: "needs_user", reason: "The application link is not a public web address, so the robot did not open it." };
+      // Every request the page makes (redirects, scripts, uploads) must go to a public address. In test
+      // mode, once the form is open, nothing may be SENT to the employer either.
+      let testModeLocked = false;
+      await page.context().route("**/*", async (r) => {
+        const url = new URL(r.request().url());
+        if ((url.protocol === "http:" || url.protocol === "https:") && !opts.allowPrivateNetwork && !(await isPublicHost(url.hostname))) return r.abort();
+        if (testModeLocked && r.request().method() !== "GET") return r.abort();
+        return r.continue();
+      });
       await page.goto(input.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
       await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
       if (BLOCKED.test(new URL(page.url()).hostname)) return { ...base, outcome: "needs_user", reason: "This job sends you to LinkedIn or Indeed, where JobPilot never applies." };
       if (!(await openForm(page))) return { ...base, outcome: "needs_user", reason: "The robot could not find the application form on the employer's page." };
       if (await visibleChallenge(page)) return { ...base, outcome: "needs_user", reason: "The employer's form has an 'are you a robot' check, so you need to submit it yourself." };
-      // Test mode: once the form is open, nothing may be SENT to the employer (some forms upload the CV
-      // as soon as it is attached, before Submit).
-      // Look-ups that only read (a list of universities as you type) still work; anything that sends
-      // data (a CV upload, a submit) is stopped.
-      if (input.mode !== "live") await page.context().route("**/*", (r) => (r.request().method() === "GET" ? r.continue() : r.abort())).catch(() => {});
+      // Test mode: from here nothing may be SENT to the employer (some forms upload the CV as soon as it is
+      // attached, before Submit). Look-ups that only read (a list of universities) still work.
+      if (input.mode !== "live") testModeLocked = true;
 
       const data = { ...input.data, cv: { filename: input.cv.filename, base64: Buffer.from(input.cv.bytes).toString("base64") } };
       let report = await fillAll(page, data);

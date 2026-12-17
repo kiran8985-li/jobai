@@ -109,3 +109,16 @@ describe("form answerer", () => {
     expect(buildFillData(cv, {}, { linkedin: "", github: "", website: "" }).answers.find((a) => a.key === "heard_about")?.answer).toBe("Online job search");
   });
 });
+
+import { isPrivateAddress, isSafeUrl } from "@/lib/robot/net-guard";
+describe("robot network guard", () => {
+  it("knows private, loopback and cloud-metadata addresses", () => {
+    for (const ip of ["127.0.0.1", "10.1.2.3", "172.16.0.5", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1"]) expect(isPrivateAddress(ip), ip).toBe(true);
+    for (const ip of ["99.84.105.103", "8.8.8.8", "2606:4700::1111"]) expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+  it("refuses links the robot must never open", async () => {
+    for (const u of ["http://127.0.0.1:3000/admin", "http://169.254.169.254/latest/meta-data/", "http://localhost/x", "http://metadata.google.internal/", "file:///etc/passwd", "javascript:alert(1)", "https://user:pw@example.com/", "http://[::1]/"]) {
+      expect(await isSafeUrl(u), u).toBe(false);
+    }
+  });
+});

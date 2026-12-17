@@ -37,12 +37,21 @@ export async function exportUserData(db: SupabaseClient, userId: string, email: 
   };
 }
 
-/** Removes every file in a user's folder of a private bucket. */
-async function emptyFolder(db: SupabaseClient, bucket: string, userId: string) {
+/** Removes every file in a user's folder of a private bucket, including sub-folders (robot screenshots). */
+export async function emptyFolder(db: SupabaseClient, bucket: string, folder: string, depth = 0): Promise<void> {
+  if (depth > 3) return;
   for (let i = 0; i < 50; i++) {
-    const { data } = await db.storage.from(bucket).list(userId, { limit: 100 });
+    const { data } = await db.storage.from(bucket).list(folder, { limit: 100 });
     if (!data?.length) return;
-    await db.storage.from(bucket).remove(data.map((f) => `${userId}/${f.name}`));
+    // A sub-folder is listed without an id; its files are removed by going into it.
+    const files = data.filter((f) => f.id !== null);
+    for (const sub of data.filter((f) => f.id === null)) await emptyFolder(db, bucket, `${folder}/${sub.name}`, depth + 1);
+    if (!files.length) {
+      const again = await db.storage.from(bucket).list(folder, { limit: 100 });
+      if (!again.data?.some((f) => f.id !== null)) return;
+      continue;
+    }
+    await db.storage.from(bucket).remove(files.map((f) => `${folder}/${f.name}`));
   }
 }
 

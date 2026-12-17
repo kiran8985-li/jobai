@@ -1,6 +1,6 @@
 # Security review
 
-Reviewed 16 November 2026, after Prompt 10, across the whole repository. "Fixed" items were
+Reviewed 16 November 2026, after Prompt 10, across the whole repository; updated 17 December 2026 for the apply robot. "Fixed" items were
 changed in this review; "OK" items were checked and needed no change.
 
 ## Summary
@@ -29,7 +29,19 @@ No high-severity issue is open. One moderate dependency advisory is accepted for
 | 16 | Prompt injection from job adverts | Advert text goes into AI prompts and could try to steer the AI. Its effect is bounded: tailored CVs pass the fact check, and the eligibility check can move a score by at most +10. | Low | Accepted |
 | 17 | Sending emails | Switched off in code (`EMAIL_SENDING_ENABLED = false`), so no application can be sent by mistake. | — | OK |
 | 19 | Browser extension | Signs in with a 12-hour code stored only as a SHA-256 fingerprint; one code per user; Disconnect revokes it at once; suspended users are refused. The extension stores only the site address and the code, runs only when the user clicks, accepts messages only from its own popup, refuses LinkedIn, Indeed and non-web pages (checked in the extension, again inside the page, and by the server), never submits, and never answers sensitive questions. It needs access to https sites to fill the page the user asks for. | — | OK (added in Prompt 12) |
+| 20 | Apply robot reaching private addresses (SSRF) | The robot opens links from job listings on our server; a hostile link could point at the server itself or the cloud metadata address. | High | **Fixed** (17 Dec 2026): only public http(s) addresses; every request, redirect and page sub-request is checked by its resolved IP; unknown addresses are refused (`src/lib/robot/net-guard.ts`, tests). |
+| 21 | Robot in test mode | Test mode must not send anything to an employer. | — | OK: after the form opens, every request that is not a read is blocked (CV uploads, submits). |
+| 22 | Robot and AI answers | Employer form labels go into AI prompts (prompt injection). | Low | Accepted: the AI sees only CV facts (no contact details), dropdown answers must be one of the listed options, numbers must be on the CV, and sensitive, personal, link and tick-box questions never reach the AI. |
+| 23 | Delete my account: robot screenshots | Files in a sub-folder (robot screenshots of filled forms) were not removed. | Medium (UK GDPR) | **Fixed**: deletion goes into sub-folders; tested with 230 files plus screenshots. |
+| 24 | Keys shared in chat | The Supabase secret key and database password, the Adzuna and Reed keys and a third-party AI key were pasted into a chat. None is in the code or the git history (checked). | High | **Owner action**: replace each key before testers join (see "Before testers"). |
 | 18 | Login abuse | Rate limits on sign-in, sign-up and verification emails come from Supabase Auth. The login error does not reveal whether an email has an account. | — | OK |
+
+## Before testers (owner actions)
+
+- Replace the keys shared in chat: Supabase secret key and database password, Adzuna key, Reed key; put the new ones
+  only in the hosting settings.
+- Run `supabase/remove-sample-data.sql`, then sign up first yourself (the first account becomes admin).
+- Keep `ROBOT_MODE=dry_run` until the robot's test-mode screenshots have been checked by hand.
 
 ## How to repeat this review
 
